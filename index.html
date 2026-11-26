@@ -35,7 +35,15 @@ function resetSave(){save={...FRESH};persist();}
 
 /* ---------- lyd ---------- */
 let AC=null,muted=false;
-function ac(){if(!AC){try{AC=new(window.AudioContext||window.webkitAudioContext)();}catch(e){}if(AC)loadSounds(AC);}if(AC&&AC.state==='suspended')AC.resume();return AC;}
+// iPad: lyden skal spille, selvom iPad'en står på lydløs (audioSession), og den låses op ved første tryk.
+// Kommer man tilbage til spillet fra en anden app, står lyden 'interrupted' og vækkes ved næste tryk.
+try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
+function ac(){if(!AC){try{AC=new(window.AudioContext||window.webkitAudioContext)();}catch(e){}if(AC)loadSounds(AC);}if(AC&&AC.state!=='running'&&AC.state!=='closed')AC.resume().catch(()=>{});return AC;}
+let audioUnlocked=false;
+function unlockAudio(){const a=ac();if(!a)return;
+ if(!audioUnlocked){try{const b=a.createBuffer(1,1,22050),s=a.createBufferSource();s.buffer=b;s.connect(a.destination);s.start(0);audioUnlocked=true;}catch(e){}}}
+for(const ev of ['touchend','pointerup','click','keydown'])document.addEventListener(ev,unlockAudio,{capture:true,passive:true});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&AC)AC.resume().catch(()=>{});});
 function tone(f1,f2,dur,type='square',vol=0.12,delay=0){if(muted)return;const a=ac();if(!a)return;const t=a.currentTime+delay;const o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(f1,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,f2),t+dur);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.001,t+dur);o.connect(g).connect(a.destination);o.start(t);o.stop(t+dur+0.03);}
 let NOISE=null;
 function noiseBuf(a){if(!NOISE){NOISE=a.createBuffer(1,a.sampleRate,a.sampleRate);const d=NOISE.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;}return NOISE;}
@@ -580,8 +588,8 @@ const CHARS={
  hurtig:{H:125,run:true,poses:{main:{sheet:'tyk',full:[1095,280,1668,1245],headY:598,legY:1018,bodyY1:1045,legs:[[1290,1462],[1462,1600]],footX:1462,erase:[[1592,270,1668,600]],seeds:[[1462,1120],[1462,1180]]}},
   scared:{sheet:'tyk',crop:[1622,272,1910,575],dst:[1272,306,288,303],keep:[[1755,440,105,108],[1695,522,42,28]]}},
  skjold:{H:140,poses:{
-  door:{sheet:'doer',full:[2,232,690,1262],footX:485,legY:985,bodyY1:1005,legs:[[330,528],[528,690]],seeds:[[485,1080],[485,1180],[410,900],[425,950],[440,1000],[420,1050],[405,760],[410,800],[400,840],[346,772]]},
-  cracked:{sheet:'doer',full:[748,240,1432,1272],footX:1228,legY:995,bodyY1:1015,legs:[[1076,1274],[1274,1432]],seeds:[[1228,1090],[1228,1190],[1100,900],[1130,950],[1160,950],[1170,1000],[1160,1050],[1121,750],[1121,790],[1115,830],[1092,782]]},
+  door:{sheet:'doer',full:[2,232,690,1262],footX:485,legY:985,bodyY1:1005,legs:[[330,528],[528,690]],legPoly:[[[386,985],[528,985],[528,1160],[478,1160],[478,1262],[316,1262],[316,1201],[386,1201]],[[528,985],[690,985],[690,1262],[478,1262],[478,1160],[528,1160]]],seeds:[[485,1080],[485,1180],[410,900],[425,950],[440,1000],[420,1050],[405,760],[410,800],[400,840],[346,772]]},
+  cracked:{sheet:'doer',full:[748,240,1432,1272],footX:1228,legY:995,bodyY1:1015,legs:[[1076,1274],[1274,1432]],legPoly:[[[1128,995],[1274,995],[1274,1170],[1222,1170],[1222,1272],[1058,1272],[1058,1208],[1128,1208]],[[1274,995],[1432,995],[1432,1272],[1222,1272],[1222,1170],[1274,1170]]],seeds:[[1228,1090],[1228,1190],[1100,900],[1130,950],[1160,950],[1170,1000],[1160,1050],[1121,750],[1121,790],[1115,830],[1092,782]]},
   bare:{sheet:'doer',full:[1495,225,1905,1285],footX:1728,legY:1090,bodyY1:1108,legs:[[1560,1735],[1735,1905]],seeds:[[1728,1100],[1728,1200],[1555,950]]}}},
  hopper:{H:140,poses:{main:{sheet:'hopper',full:[738,55,1250,1455],headY:472,footX:1080,seeds:[[1080,1080],[1080,1200],[1208,640]]}},
   scared:{sheet:'hopper',crop:[282,55,685,498],dst:[855,57,383,421]}},
@@ -645,8 +653,15 @@ async function buildChar(key){
    o.legs=(P.legs||[]).map(([a,b])=>cutPiece(full,P.full,[a,P.legY,b,y1],f));}
   else if(P.legs){// kroppen beholder alt (fx døren) undtagen benene, som tegnes for sig og kan gå
    const bc=document.createElement('canvas');bc.width=full.width;bc.height=full.height;const bx=bc.getContext('2d');bx.drawImage(full,0,0);
-   const hy=P.bodyY1||P.legY;for(const [a,b] of P.legs)bx.clearRect(a-x0,hy-y0,b-a,y1-hy);
-   o.body=cutPiece(bc,P.full,[x0,y0,x1,y1],f);o.legs=P.legs.map(([a,b])=>cutPiece(full,P.full,[a,P.legY,b,y1],f));}
+   const hy=P.bodyY1||P.legY;
+   // benene kan have deres egen udklipsform (legPoly), der følger dørkanten og tager hele skoen med ind under døren,
+   // så der hverken svinger en stribe dør med benet eller bliver en stump sko hængende på døren
+   const poly=(cx,pts,dy)=>{cx.beginPath();pts.forEach(([px,py],k)=>{const yy=Math.max(py,dy)-y0;k?cx.lineTo(px-x0,yy):cx.moveTo(px-x0,yy);});cx.closePath();};
+   P.legs.forEach(([a,b],i)=>{const pl=P.legPoly&&P.legPoly[i];if(pl){bx.save();bx.globalCompositeOperation='destination-out';poly(bx,pl,hy);bx.fill();bx.restore();}else bx.clearRect(a-x0,hy-y0,b-a,y1-hy);});
+   o.body=cutPiece(bc,P.full,[x0,y0,x1,y1],f);
+   o.legs=P.legs.map(([a,b],i)=>{const pl=P.legPoly&&P.legPoly[i];if(!pl)return cutPiece(full,P.full,[a,P.legY,b,y1],f);
+    const lc=document.createElement('canvas');lc.width=full.width;lc.height=full.height;const lx=lc.getContext('2d');poly(lx,pl,P.legY);lx.clip();lx.drawImage(full,0,0);
+    const bx0=Math.min(...pl.map(p=>p[0])),bx1=Math.max(...pl.map(p=>p[0]));const L=cutPiece(lc,P.full,[bx0,P.legY,bx1,y1],f);L.pv=(a+b)/2;return L;});}
   else o.whole=cutPiece(full,P.full,P.full,f);
   S.poses[pn]=o;}
  S.g=g;
@@ -676,7 +691,7 @@ function drawPose(S,pn,x,ground,o){
  const bob=o.bob||0,sw=o.sw||0,tilt=o.tilt||0;
  if(R.whole){ctx.save();ctx.translate(x,ground-bob);ctx.rotate(tilt);ctx.drawImage(R.whole.c,(x0-P.footX)*g,(y0-y1)*g,W*g,(y1-y0)*g);ctx.restore();return;}
  const legY=P.legY||y1;
- R.legs.forEach((L,i)=>{const [a,,b]=L.r,mx=(a+b)/2,ang=(i===0?sw:-sw);
+ R.legs.forEach((L,i)=>{const [a,,b]=L.r,mx=L.pv||(a+b)/2,ang=(i===0?sw:-sw);
   ctx.save();ctx.translate(x+(mx-P.footX)*g,ground+(legY-y1)*g-bob*0.4);ctx.rotate(ang);
   ctx.drawImage(L.c,(a-mx)*g,0,(b-a)*g,(y1-legY)*g);ctx.restore();});
  ctx.save();ctx.translate(x,ground+(legY-y1)*g-bob);ctx.rotate(tilt);

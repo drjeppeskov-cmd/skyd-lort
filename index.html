@@ -763,9 +763,7 @@ function drawPlayerSprite(){
   const t=stateT,beat=Math.floor(t/0.32),hop=Math.abs(Math.sin(t*Math.PI/0.32))*22,flip=Math.floor(t/1.28)%2?-1:1,sway=Math.sin(t*Math.PI/0.64)*0.22,sq=1+Math.sin(t*Math.PI/0.32)*0.06;
   const DX=danceX();ctx.save();ctx.translate(DX,py+62);ctx.scale(flip/sq,sq);ctx.translate(-DX,-(py+62));
   drawPose(S,beat%2?'shoot':'idle',DX,py+62,{bob:hop,tilt:sway});ctx.restore();
-  // musiknoder der svæver op
-  for(let i=0;i<5;i++){const k=((t*0.6+i/5)%1),nx=danceX()-50+i*32+Math.sin(t*3+i)*12,ny=py-40-k*140;ctx.globalAlpha=Math.min(1,(1-k)*2);txt(i%2?'♪':'♫',nx,ny,30+i%3*6,['#ffd23f','#ff8fab','#7fdcff','#b9f27a','#ffffff'][i],'center','Rubik',4);}
-  ctx.globalAlpha=1;return true;}
+  return true;}
  if(losing){if(losing.down){const ft=losing.t-(losing.downAt||0),FT=0.65;
    if(ft<FT){// han vælter forover: drejer om fødderne, og fødderne glider lidt frem
     const k=ft/FT,a=-(k*k)*Math.PI/2,fx=PX+k*100,fy=py+62;ctx.save();ctx.translate(fx,fy);ctx.rotate(a);ctx.translate(-fx,-fy);drawPose(S,'scared',fx,fy,{});ctx.restore();}
